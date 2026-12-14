@@ -21,22 +21,7 @@ import math
 import random
 import sys
 import time
-
-p = argparse.ArgumentParser()
-p.add_argument("--fps", type=float, default=None, help="frame rate (default 5 streaming; 8 for --gif, 16 with --loop 128)")
-p.add_argument("--flakes", type=int, default=28)
-p.add_argument("--seconds", type=float, default=0, help="stop after N seconds (0 = forever)")
-p.add_argument("--frames", type=int, default=0, help="stop after N frames (0 = forever)")
-p.add_argument("--png-dir", help="also save frames as PNGs here (preview, needs Pillow)")
-p.add_argument("--gif", help="write one seamless looping GIF here and exit (needs Pillow)")
-p.add_argument("--loop", type=int, choices=(32, 64, 128), default=64,
-               help="frames per loop (32 = smaller GIF, 128 = longer and smoother, defaults to 16 fps)")
-p.add_argument("--no-text", action="store_true", help="no MERRY CHRISTMAS / countdown captions")
-p.add_argument("--static-text", action="store_true", help="captions keep one color instead of flashing")
-p.add_argument("--date", type=datetime.date.fromisoformat, help="pretend today is YYYY-MM-DD")
-args = p.parse_args()
-if args.fps is None:
-    args.fps = (16 if args.loop == 128 else 8) if args.gif else 5
+from dataclasses import dataclass
 
 S = 64
 SKY = (4, 6, 22)
@@ -46,7 +31,40 @@ TREE = (20, 110, 40)
 TREE_DARK = (10, 70, 25)
 TRUNK = (90, 50, 20)
 LIGHT_COLORS = [(255, 40, 40), (255, 190, 40), (60, 140, 255), (255, 80, 200), (80, 255, 120)]
-rng = random.Random(25)
+TEXT_ROW = 58
+CX = 32
+TIERS = [(13, 24, 9), (21, 35, 14), (30, 50, 19)]  # (top_y, bottom_y, half_width_at_bottom)
+
+
+@dataclass(frozen=True)
+class Opts:
+    loop: int = 64
+    fps: float = 8
+    no_text: bool = False
+    static_text: bool = False
+    flakes: int | None = None
+
+
+@dataclass(frozen=True)
+class DayState:
+    date: datetime.date
+
+
+def day_state(date):
+    return DayState(date=date)
+
+
+@dataclass
+class Scene:
+    opts: Opts
+    state: DayState
+    base: list
+    ground_top: list
+    flakes: list
+    lights: list
+    light_phase: list
+    light_color: list
+    light_rate: list
 
 
 def out(line):
@@ -58,86 +76,93 @@ def out(line):
         sys.exit(0)
 
 
-# ---- static scene (drawn once into a base layer) -------------------------
-base = [[SKY] * S for _ in range(S)]
-
-
 def put(layer, x, y, c):
     if 0 <= x < S and 0 <= y < S:
         layer[y][x] = c
 
 
-# Ground: gently uneven snow bank. With captions on, rows 57+ are always plain
-# snow so the countdown text has a clean background.
-TEXT_ROW = 58
-ground_top = [57 + round(1.2 * math.sin(x / 7) + 0.8 * math.sin(x / 3 + 1)) for x in range(S)]
-if not args.no_text:
-    ground_top = [min(g, TEXT_ROW - 1) for g in ground_top]
-for x in range(S):
-    for y in range(ground_top[x], S):
-        speckle = rng.random() <= 0.15 and (args.no_text or y < TEXT_ROW - 1)
-        put(base, x, y, SNOW_SHADE if speckle and y != ground_top[x] else SNOW)
-
-# Tree: three stacked triangles, darker right edge for a bit of depth.
-CX = 32
-tiers = [(13, 24, 9), (21, 35, 14), (30, 50, 19)]  # (top_y, bottom_y, half_width_at_bottom)
-tree_pixels = []
-for top, bottom, hw in tiers:
-    for y in range(top, bottom + 1):
-        w = round(hw * (y - top + 1) / (bottom - top + 1))
-        for x in range(CX - w, CX + w + 1):
-            c = TREE_DARK if x > CX + w - 2 else TREE
-            put(base, x, y, c)
-            tree_pixels.append((x, y))
-for y in range(51, 58):
-    for x in range(CX - 2, CX + 3):
-        put(base, x, y, TRUNK)
-
-# A few presents under the tree.
-for x0, w, h, col, ribbon in [(19, 7, 5, (200, 30, 40), (255, 210, 60)),
-                              (40, 6, 4, (40, 90, 220), (240, 240, 240)),
-                              (47, 5, 6, (130, 40, 180), (255, 210, 60))]:
-    for y in range(58 - h, 58):
-        for x in range(x0, x0 + w):
-            put(base, x, y, ribbon if x == x0 + w // 2 or y == 58 - h + h // 2 else col)
-
-# Fairy-light positions: zig-zag garlands across each tier.
-lights = []
-for top, bottom, hw in tiers:
-    for frac in (0.45, 0.85):
-        y = round(top + frac * (bottom - top))
-        w = round(hw * (y - top + 1) / (bottom - top + 1))
-        for x in range(CX - w + 1, CX + w, 4):
-            lights.append((x, y + ((x // 4) % 2)))
-light_phase = [rng.random() * math.tau for _ in lights]
-light_color = [rng.choice(LIGHT_COLORS) for _ in lights]
-
-# Everything below repeats every LOOP frames, so --gif loops seamlessly and the
-# stream can run forever. A flake falls a whole number of screen heights per loop
-# (1 or 2 laps, 1 lap only at LOOP=32), so each one returns exactly to its start.
-# That makes the speed S * laps / LOOP px/frame: 1 or 2 at LOOP=64, 0.5 or 1 at 128.
-LOOP = args.loop
+def tier_width(top, bottom, hw, y):
+    return round(hw * (y - top + 1) / (bottom - top + 1))
 
 
-def wave(n, cycles, phase=0.0):
+def wave(n, cycles, loop, phase=0.0):
     """Sine that completes a whole number of cycles per loop."""
-    return math.sin(math.tau * cycles * n / LOOP + phase)
+    return math.sin(math.tau * cycles * n / loop + phase)
 
 
-flakes = [(rng.randrange(S), rng.randrange(S), rng.choice((1, 1, 2) if LOOP > 32 else (1,)) * S / LOOP, rng.uniform(0, math.tau))
-          for _ in range(args.flakes)]
-light_rate = [rng.choice((2, 3, 4)) for _ in lights]
+def build_scene(state, opts):
+    """Draw the static base layer and precompute everything that animates.
+
+    Everything that moves repeats every `opts.loop` frames, so --gif loops
+    seamlessly and the stream can run forever. A flake falls a whole number of
+    screen heights per loop (1 or 2 laps, 1 lap only at loop 32), so each one
+    returns exactly to its start.
+    """
+    rng = random.Random(25)
+    loop = opts.loop
+    base = [[SKY] * S for _ in range(S)]
+
+    # Ground: gently uneven snow bank. With captions on, rows 57+ are always plain
+    # snow so the countdown text has a clean background.
+    ground_top = [57 + round(1.2 * math.sin(x / 7) + 0.8 * math.sin(x / 3 + 1)) for x in range(S)]
+    if not opts.no_text:
+        ground_top = [min(g, TEXT_ROW - 1) for g in ground_top]
+    for x in range(S):
+        for y in range(ground_top[x], S):
+            speckle = rng.random() <= 0.15 and (opts.no_text or y < TEXT_ROW - 1)
+            put(base, x, y, SNOW_SHADE if speckle and y != ground_top[x] else SNOW)
+
+    # Tree: three stacked triangles, darker right edge for a bit of depth.
+    for top, bottom, hw in TIERS:
+        for y in range(top, bottom + 1):
+            w = tier_width(top, bottom, hw, y)
+            for x in range(CX - w, CX + w + 1):
+                put(base, x, y, TREE_DARK if x > CX + w - 2 else TREE)
+    for y in range(51, 58):
+        for x in range(CX - 2, CX + 3):
+            put(base, x, y, TRUNK)
+
+    # A few presents under the tree.
+    for x0, w, h, col, ribbon in [(19, 7, 5, (200, 30, 40), (255, 210, 60)),
+                                  (40, 6, 4, (40, 90, 220), (240, 240, 240)),
+                                  (47, 5, 6, (130, 40, 180), (255, 210, 60))]:
+        for y in range(58 - h, 58):
+            for x in range(x0, x0 + w):
+                put(base, x, y, ribbon if x == x0 + w // 2 or y == 58 - h + h // 2 else col)
+
+    lights = light_positions()
+    light_phase = [rng.random() * math.tau for _ in lights]
+    light_color = [rng.choice(LIGHT_COLORS) for _ in lights]
+    flake_count = opts.flakes if opts.flakes is not None else 28
+    flakes = [(rng.randrange(S), rng.randrange(S), rng.choice((1, 1, 2) if loop > 32 else (1,)) * S / loop,
+               rng.uniform(0, math.tau))
+              for _ in range(flake_count)]
+    light_rate = [rng.choice((2, 3, 4)) for _ in lights]
+    return Scene(opts, state, base, ground_top, flakes, lights, light_phase, light_color, light_rate)
 
 
-def render(n):
-    f = [row[:] for row in base]
+def light_positions():
+    """Fairy-light positions: zig-zag garlands across each tier."""
+    lights = []
+    for top, bottom, hw in TIERS:
+        for frac in (0.45, 0.85):
+            y = round(top + frac * (bottom - top))
+            w = tier_width(top, bottom, hw, y)
+            for x in range(CX - w + 1, CX + w, 4):
+                lights.append((x, y + ((x // 4) % 2)))
+    return lights
+
+
+def render(scene, n):
+    loop = scene.opts.loop
+    f = [row[:] for row in scene.base]
     # Lights: each blinks at its own rate.
-    for i, (x, y) in enumerate(lights):
-        if wave(n, light_rate[i], light_phase[i]) > -0.2:
-            put(f, x, y, light_color[i])
+    for i, (x, y) in enumerate(scene.lights):
+        if wave(n, scene.light_rate[i], loop, scene.light_phase[i]) > -0.2:
+            put(f, x, y, scene.light_color[i])
     # Star: a plus shape that pulses between gold and white. Three steps only: every
     # new color costs the display a packet, so a smooth gradient is too expensive.
-    glow = round((wave(n, 4) + 1) / 2 * 2) / 2
+    glow = round((wave(n, 4, loop) + 1) / 2 * 2) / 2
     star = tuple(int(a + (b - a) * glow) for a, b in zip((255, 180, 0), (255, 255, 200)))
     for dx, dy in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)]:
         put(f, CX + dx, 11 + dy, star)
@@ -145,13 +170,13 @@ def render(n):
         for dx, dy in [(2, 0), (-2, 0), (0, -2)]:
             put(f, CX + dx, 11 + dy, (255, 230, 120))
     # Snow: falls with a little side-to-side drift, hidden once below the snow line.
-    for x0, y0, v, ph in flakes:
-        x = round(x0 + wave(n, 2, ph) * 1.2) % S
+    top_clear = 0 if scene.opts.no_text else 7  # keep flakes out of the caption rows
+    for x0, y0, v, ph in scene.flakes:
+        x = round(x0 + wave(n, 2, loop, ph) * 1.2) % S
         y = int(y0 + v * n) % S
-        top_clear = 0 if args.no_text else 7  # keep flakes out of the caption rows
-        if top_clear <= y < ground_top[x]:
+        if top_clear <= y < scene.ground_top[x]:
             put(f, x, y, SNOW)
-    draw_captions(f, n)
+    draw_captions(scene, f, n)
     return f
 
 
@@ -202,62 +227,87 @@ def countdown_text(today):
     return f"{days} DAY{'S' if days != 1 else ''} TO GO"
 
 
-def today():
-    return args.date or datetime.date.today()
-
-
-def draw_captions(f, n):
-    if args.no_text:
+def draw_captions(scene, f, n):
+    if scene.opts.no_text:
         return
     # Both lines flash red / green, changing every FLIP frames (a second, or half a second
     # at 16 fps). The countdown flips half a period after the title so a stream never has
     # to repaint both lines in one frame. Gold joins in on Christmas Day. LOOP is always
     # 8 flips (or 4 at LOOP=32), a multiple of the color count, so GIFs stay seamless.
-    flip = 16 if LOOP == 128 else 8
-    if countdown_text(today()) == "IT'S TODAY!":
+    flip = 16 if scene.opts.loop == 128 else 8
+    countdown = countdown_text(scene.state.date)
+    if countdown == "IT'S TODAY!":
         colors = (CAPTION_GOLD, CAPTION_RED, CAPTION_GOLD, CAPTION_GREEN)
     else:
         colors = (CAPTION_RED, CAPTION_GREEN)
-    if args.static_text:
+    if scene.opts.static_text:
         title_color, count_color = colors[0], colors[1]
     else:
         title_color, count_color = colors[n // flip % len(colors)], colors[(n + flip // 2) // flip % len(colors)]
     draw_text(f, "MERRY CHRISTMAS!", 1, title_color)
-    draw_text(f, countdown_text(today()), TEXT_ROW, ON_SNOW[count_color])
+    draw_text(f, countdown, TEXT_ROW, ON_SNOW[count_color])
 
 
 def to_bytes(frame):
     return bytes(c for row in frame for px in row for c in px)
 
 
-if args.gif or args.png_dir:
-    from pathlib import Path
-    from PIL import Image
+def parse_args(argv):
+    p = argparse.ArgumentParser()
+    p.add_argument("--fps", type=float, default=None, help="frame rate (default 5 streaming; 8 for --gif, 16 with --loop 128)")
+    p.add_argument("--flakes", type=int, default=None)
+    p.add_argument("--seconds", type=float, default=0, help="stop after N seconds (0 = forever)")
+    p.add_argument("--frames", type=int, default=0, help="stop after N frames (0 = forever)")
+    p.add_argument("--png-dir", help="also save frames as PNGs here (preview, needs Pillow)")
+    p.add_argument("--gif", help="write one seamless looping GIF here and exit (needs Pillow)")
+    p.add_argument("--loop", type=int, choices=(32, 64, 128), default=64,
+                   help="frames per loop (32 = smaller GIF, 128 = longer and smoother, defaults to 16 fps)")
+    p.add_argument("--no-text", action="store_true", help="no MERRY CHRISTMAS / countdown captions")
+    p.add_argument("--static-text", action="store_true", help="captions keep one color instead of flashing")
+    p.add_argument("--date", type=datetime.date.fromisoformat, help="pretend today is YYYY-MM-DD")
+    args = p.parse_args(argv)
+    if args.fps is None:
+        args.fps = (16 if args.loop == 128 else 8) if args.gif else 5
+    return args
 
-if args.gif:
-    imgs = [Image.frombytes("RGB", (S, S), to_bytes(render(n))) for n in range(LOOP)]
-    imgs[0].save(args.gif, save_all=True, append_images=imgs[1:],
-                 duration=round(1000 / args.fps), loop=0, optimize=False)
-    print(f"wrote {args.gif}: {LOOP} frames at {args.fps} fps", file=sys.stderr)
-    sys.exit(0)
 
-if args.png_dir:
-    Path(args.png_dir).mkdir(parents=True, exist_ok=True)
+def main(argv=None):
+    args = parse_args(argv)
+    opts = Opts(loop=args.loop, fps=args.fps, no_text=args.no_text, static_text=args.static_text, flakes=args.flakes)
+    sc = build_scene(day_state(args.date or datetime.date.today()), opts)
 
-# One fill command paints the sky, so the first frame only sends non-sky pixels.
-out("fill %02x%02x%02x" % SKY)
+    if args.gif or args.png_dir:
+        from pathlib import Path
+        from PIL import Image
 
-dt = 1 / args.fps
-start = time.time()
-n = 0
-while True:
-    frame = to_bytes(render(n))
-    out("raw " + frame.hex())
+    if args.gif:
+        imgs = [Image.frombytes("RGB", (S, S), to_bytes(render(sc, n))) for n in range(opts.loop)]
+        imgs[0].save(args.gif, save_all=True, append_images=imgs[1:],
+                     duration=round(1000 / args.fps), loop=0, optimize=False)
+        print(f"wrote {args.gif}: {opts.loop} frames at {args.fps} fps", file=sys.stderr)
+        return
+
     if args.png_dir:
-        img = Image.frombytes("RGB", (S, S), frame)
-        img.resize((S * 6, S * 6), Image.NEAREST).save(f"{args.png_dir}/frame_{n:03d}.png")
-    n += 1
-    if (args.frames and n >= args.frames) or (args.seconds and time.time() - start >= args.seconds):
-        break
-    # Pace to the target fps; if idm is slower the pipe blocks us anyway.
-    time.sleep(max(0, start + n * dt - time.time()))
+        Path(args.png_dir).mkdir(parents=True, exist_ok=True)
+
+    # One fill command paints the sky, so the first frame only sends non-sky pixels.
+    out("fill %02x%02x%02x" % SKY)
+
+    dt = 1 / args.fps
+    start = time.time()
+    n = 0
+    while True:
+        frame = to_bytes(render(sc, n))
+        out("raw " + frame.hex())
+        if args.png_dir:
+            img = Image.frombytes("RGB", (S, S), frame)
+            img.resize((S * 6, S * 6), Image.NEAREST).save(f"{args.png_dir}/frame_{n:03d}.png")
+        n += 1
+        if (args.frames and n >= args.frames) or (args.seconds and time.time() - start >= args.seconds):
+            break
+        # Pace to the target fps; if idm is slower the pipe blocks us anyway.
+        time.sleep(max(0, start + n * dt - time.time()))
+
+
+if __name__ == "__main__":
+    main()

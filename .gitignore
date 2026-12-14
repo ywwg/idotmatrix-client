@@ -47,3 +47,6 @@ mobile/apps/mobile/ios
 # Android builds: make your own, see the README
 *.apk
 *.aab
+
+# python
+__pycache__/
