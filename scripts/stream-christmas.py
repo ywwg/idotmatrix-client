@@ -192,6 +192,13 @@ class Scene:
     light_phase: list
     light_color: list
     light_rate: list
+    dogs: list
+
+
+# The order lights switch on through the month: shuffled so they spread over the
+# tree, and fixed so a light lit yesterday is still lit today.
+LIGHT_ORDER = list(range(N_LIGHTS))
+random.Random(25).shuffle(LIGHT_ORDER)
 
 
 def out(line):
@@ -260,22 +267,139 @@ def build_scene(state, opts):
     light_phase = [rng.random() * math.tau for _ in lights]
     light_color = [rng.choice(LIGHT_COLORS) for _ in lights]
     flakes = make_flakes(state, opts, rng)
-    light_rate = [rng.choice((2, 3, 4)) for _ in lights]
-    return Scene(opts, state, base, ground_top, flakes, lights, light_phase, light_color, light_rate)
+    if state.day == 25:
+        rates = (1,)
+    elif state.twinkle < 0.5:
+        rates = (1, 2)
+    else:
+        rates = (2, 3, 4)
+    light_rate = [rng.choice(rates) for _ in lights]
+    dogs = place_dogs(ground_top)
+    return Scene(opts, state, base, ground_top, flakes, lights, light_phase, light_color, light_rate, dogs)
+
+
+# ---- huskies ----------------------------------------------------------------
+# Sprites face right. "#" dark fur, "." white fur, "e" eye, "a"/"b" tail positions
+# that alternate for the wag. In the sleeping sprites "b" marks the back rising as
+# they breathe.
+HUSKY_BIG_SIT = [
+    "     # #  ",
+    "     ###  ",
+    "aa   .e.. ",
+    "ab  ##...#",
+    "b#####..  ",
+    " ######.  ",
+    " ######.  ",
+    " #.. #..  ",
+]
+HUSKY_SMALL_SIT = [
+    "    # # ",
+    "    ### ",
+    "aa  .e..",
+    "ab ##..#",
+    "b####.  ",
+    " ####.  ",
+    " #.##.  ",
+]
+HUSKY_BIG_SLEEP = [
+    "   bbb    ",
+    "  ####  # ",
+    " ##### ###",
+    "######.#..",
+    "#.....#...",
+    " ######## ",
+]
+HUSKY_SMALL_SLEEP = [
+    "  bbb   ",
+    " ###  # ",
+    "#### ###",
+    "####.#..",
+    "#....#..",
+    " ###### ",
+]
+FUR_DARK = (62, 64, 78)  # pure black would vanish into the night sky
+FUR_WHITE = (210, 215, 230)
+EYE_YELLOW = (255, 210, 40)
+EYE_BROWN = (170, 100, 40)
+
+
+@dataclass(frozen=True)
+class Dog:
+    name: str
+    x: int          # left edge
+    width: int
+    floor: int      # row just below the dog: the snow surface
+    eye_color: tuple
+    sit: list
+    sleep: list
+    facing: int     # +1 = right, -1 = left
+    eye: tuple      # (x, y) of the eye in the sitting pose
+
+
+def sprite_pixels(sprite, facing):
+    """Yield (col, row, char) for non-blank cells, mirrored when facing left."""
+    w = len(sprite[0])
+    for r, line in enumerate(sprite):
+        for c, ch in enumerate(line):
+            if ch != " ":
+                yield (c if facing > 0 else w - 1 - c), r, ch
+
+
+def place_dogs(ground_top):
+    dogs = []
+    for name, x, eye_color, sit, sleep, facing in [
+            ("big", 2, EYE_YELLOW, HUSKY_BIG_SIT, HUSKY_BIG_SLEEP, 1),
+            ("small", 53, EYE_BROWN, HUSKY_SMALL_SIT, HUSKY_SMALL_SLEEP, -1)]:
+        w = len(sit[0])
+        floor = min(ground_top[x:x + w])
+        top = floor - len(sit)
+        col, row = next((c, r) for c, r, ch in sprite_pixels(sit, facing) if ch == "e")
+        dogs.append(Dog(name, x, w, floor, eye_color, sit, sleep, facing, (x + col, top + row)))
+    return dogs
+
+
+def draw_dogs(scene, f, n):
+    loop, mood = scene.opts.loop, scene.state.dogs
+    for dog in scene.dogs:
+        if mood == "sleep":
+            sprite, lift = dog.sleep, 0
+            show = "b" if wave(n, 2, loop, 0.5) > 0 else ""
+        else:
+            sprite = dog.sit
+            wag = {"sit": 4, "alert": 8, "bounce": 8}[mood]
+            show = "a" if wave(n, wag, loop, 0.5) >= 0 else "b"  # phase keeps n=0 off a zero crossing
+            lift = round(2 * abs(wave(n, 4, loop))) if mood == "bounce" else 0
+        top = dog.floor - len(sprite) - lift
+        for c, r, ch in sprite_pixels(sprite, dog.facing):
+            if ch in "ab":
+                if ch != show:
+                    continue
+                color = FUR_DARK
+            else:
+                color = {"#": FUR_DARK, ".": FUR_WHITE, "e": dog.eye_color}[ch]
+            put(f, dog.x + c, top + r, color)
 
 
 def render(scene, n):
     loop = scene.opts.loop
     f = [row[:] for row in scene.base]
-    # Lights: each blinks at its own rate.
-    for i, (x, y) in enumerate(scene.lights):
-        if wave(n, scene.light_rate[i], loop, scene.light_phase[i]) > -0.2:
+    # Lights: the first `lights_on` in LIGHT_ORDER are lit. Each blinks at its own
+    # rate; with twinkle 0 they never go out.
+    off_below = -1 + 0.8 * scene.state.twinkle
+    for i in LIGHT_ORDER[:scene.state.lights_on]:
+        x, y = scene.lights[i]
+        if wave(n, scene.light_rate[i], loop, scene.light_phase[i]) >= off_below:
             put(f, x, y, scene.light_color[i])
-    # Star: a plus shape that pulses between gold and white. Three steps only: every
-    # new color costs the display a packet, so a smooth gradient is too expensive.
-    glow = round((wave(n, 4, loop) + 1) / 2 * 2) / 2
-    star = tuple(int(a + (b - a) * glow) for a, b in zip((255, 180, 0), (255, 255, 200)))
-    for dx, dy in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)]:
+    # Star: a dim steady glow early, then a plus shape that pulses between gold and
+    # white in three steps, and a calm bright glow on Christmas Day.
+    plus = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)]
+    if scene.state.star == "pulse":
+        glow = round((wave(n, 4, loop) + 1) / 2 * 2) / 2
+        star = tuple(int(a + (b - a) * glow) for a, b in zip((255, 180, 0), (255, 255, 200)))
+    else:
+        glow = 0
+        star = (150, 110, 20) if scene.state.star == "dim" else CAPTION_GOLD
+    for dx, dy in plus:
         put(f, CX + dx, 11 + dy, star)
     if glow > 0.6:
         for dx, dy in [(2, 0), (-2, 0), (0, -2)]:
@@ -291,6 +415,7 @@ def render(scene, n):
             px, py = (x + dx) % S, y + dy
             if top_clear <= py < scene.ground_top[px]:
                 put(f, px, py, SNOW)
+    draw_dogs(scene, f, n)
     draw_captions(scene, f, n)
     return f
 

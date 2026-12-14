@@ -121,3 +121,39 @@ def test_ground_rises(xmas):
 def test_countdown_rows_plain_snow(xmas):
     f = xmas.render(scene(xmas, "2026-12-24"), 0)
     assert all(px in (xmas.SNOW,) + tuple(xmas.ON_SNOW.values()) for row in f[xmas.TEXT_ROW - 1:] for px in row)
+
+
+def test_lights_by_day(xmas):
+    assert scene(xmas, "2026-12-01").state.lights_on == 0
+    a, b = scene(xmas, "2026-12-10"), scene(xmas, "2026-12-11")
+    assert set(xmas.LIGHT_ORDER[:a.state.lights_on]) <= set(xmas.LIGHT_ORDER[:b.state.lights_on])
+
+
+def test_day1_tree_is_bare(xmas):
+    sc = scene(xmas, "2026-12-01", flakes=0)
+    for n in range(sc.opts.loop):
+        f = xmas.render(sc, n)
+        assert all(f[y][x] not in xmas.LIGHT_COLORS for x, y in sc.lights)
+
+
+def test_early_lights_steady(xmas):
+    sc = scene(xmas, "2026-12-04", flakes=0)
+    assert sc.state.lights_on > 0
+    frames = [xmas.render(sc, n) for n in range(sc.opts.loop)]
+    for i in xmas.LIGHT_ORDER[:sc.state.lights_on]:
+        x, y = sc.lights[i]
+        assert len({f[y][x] for f in frames}) == 1
+
+
+def test_dog_eyes(xmas):
+    f = xmas.render(scene(xmas, "2026-12-12"), 0)
+    flat = [px for row in f for px in row]
+    assert flat.count(xmas.EYE_YELLOW) >= 1 and flat.count(xmas.EYE_BROWN) >= 1
+
+
+def test_dogs_drawn_over_snow(xmas):
+    sc = scene(xmas, "2026-12-12", flakes=200)
+    for n in range(0, 64, 7):
+        f = xmas.render(sc, n)
+        for d in sc.dogs:
+            assert f[d.eye[1]][d.eye[0]] in (xmas.EYE_YELLOW, xmas.EYE_BROWN)
