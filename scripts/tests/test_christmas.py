@@ -175,3 +175,29 @@ def test_presents_clear_of_dogs(xmas):
     for (x0, _, x1, _) in sc.present_boxes:
         for d in sc.dogs:
             assert x1 < d.x or x0 > d.x + d.width - 1
+
+
+def test_santa_only_on_24th(xmas):
+    for date, want in [("2026-12-23", False), ("2026-12-24", True), ("2026-12-25", False)]:
+        sc = scene(xmas, date)
+        seen = any(xmas.SANTA_RED in row for n in range(64) for row in xmas.render(sc, n))
+        assert seen == want, date
+
+
+def test_santa_below_title(xmas):
+    sc = scene(xmas, "2026-12-24")
+    for n in range(64):
+        f = xmas.render(sc, n)
+        assert all(xmas.SANTA_RED not in f[y] for y in range(7))
+
+
+def test_santa_crosses_screen(xmas):
+    sc = scene(xmas, "2026-12-24")
+    assert xmas.santa_x(sc, 0) <= -xmas.SANTA_W and xmas.santa_x(sc, 32) in range(0, 64)
+
+
+def test_dogs_watch_santa(xmas):
+    sc = scene(xmas, "2026-12-24")
+    big = next(d for d in sc.dogs if d.name == "big")
+    assert xmas.dog_facing(sc, big, 0) == -1    # Santa still off to the left
+    assert xmas.dog_facing(sc, big, 60) == 1    # Santa has flown past to the right

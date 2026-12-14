@@ -384,6 +384,13 @@ def place_dogs(ground_top):
     return dogs
 
 
+def dog_facing(scene, dog, n):
+    """Dogs face the tree, except on Christmas Eve, when they turn to watch Santa."""
+    if not scene.state.santa:
+        return dog.facing
+    return 1 if santa_x(scene, n % scene.opts.loop) + SANTA_W // 2 > dog.x + dog.width // 2 else -1
+
+
 def draw_dogs(scene, f, n):
     loop, mood = scene.opts.loop, scene.state.dogs
     for dog in scene.dogs:
@@ -396,7 +403,7 @@ def draw_dogs(scene, f, n):
             show = "a" if wave(n, wag, loop, 0.5) >= 0 else "b"  # phase keeps n=0 off a zero crossing
             lift = round(2 * abs(wave(n, 4, loop))) if mood == "bounce" else 0
         top = dog.floor - len(sprite) - lift
-        for c, r, ch in sprite_pixels(sprite, dog.facing):
+        for c, r, ch in sprite_pixels(sprite, dog_facing(scene, dog, n)):
             if ch in "ab":
                 if ch != show:
                     continue
@@ -442,8 +449,44 @@ def render(scene, n):
             if top_clear <= py < scene.ground_top[px]:
                 put(f, px, py, SNOW)
     draw_dogs(scene, f, n)
+    draw_santa(scene, f, n)
     draw_captions(scene, f, n)
     return f
+
+
+# ---- Santa (Christmas Eve only) --------------------------------------------
+# Flies left to right, reindeer in front. "r" suit, "w" white, "k" face, "g" sleigh,
+# "b" reindeer, "~" reins, "n" Rudolph's nose.
+SANTA = [
+    "  w         b   b   ",
+    " rr         bb  bb  ",
+    " kwr        bbb bbbn",
+    "grrrg~~~~~~bbbbbbbb ",
+    "ggggg      b b b b  ",
+    "g   g               ",
+]
+SANTA_W = len(SANTA[0])
+SANTA_RED = (200, 20, 30)
+SANTA_COLORS = {"r": SANTA_RED, "w": (255, 255, 255), "k": (255, 200, 160), "g": (230, 170, 40),
+                "b": (140, 80, 30), "~": (100, 60, 30)}
+NOSE_ON, NOSE_OFF = (255, 30, 30), (120, 20, 20)
+
+
+def santa_x(scene, n):
+    """Off-screen left at n=0 and off-screen right at n=loop, so the loop is seamless."""
+    return -SANTA_W + round((S + SANTA_W) * n / scene.opts.loop)
+
+
+def draw_santa(scene, f, n):
+    if not scene.state.santa:
+        return
+    loop = scene.opts.loop
+    x0, y0 = santa_x(scene, n), 8 + round(wave(n, 1, loop))
+    nose = NOSE_ON if wave(n, 8, loop, 0.5) >= 0 else NOSE_OFF
+    for r, line in enumerate(SANTA):
+        for c, ch in enumerate(line):
+            if ch != " " and y0 + r >= 7:  # never into the title rows
+                put(f, x0 + c, y0 + r, nose if ch == "n" else SANTA_COLORS[ch])
 
 
 # ---- captions --------------------------------------------------------------
