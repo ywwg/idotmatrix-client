@@ -45,13 +45,109 @@ class Opts:
     flakes: int | None = None
 
 
+def tier_width(top, bottom, hw, y):
+    return round(hw * (y - top + 1) / (bottom - top + 1))
+
+
+def light_positions():
+    """Fairy-light positions: zig-zag garlands across each tier."""
+    lights = []
+    for top, bottom, hw in TIERS:
+        for frac in (0.45, 0.85):
+            y = round(top + frac * (bottom - top))
+            w = tier_width(top, bottom, hw, y)
+            for x in range(CX - w + 1, CX + w, 4):
+                lights.append((x, y + ((x // 4) % 2)))
+    return lights
+
+
+N_LIGHTS = len(light_positions())
+
+# ---- how the scene builds through December ----------------------------------
+# Day numbers where things start or change. Edit these to retune the month.
+MILESTONES = {
+    "lights_start": 3,     # first light comes on; all are on by the 24th
+    "twinkle_start": 6,    # lights start to blink, more each day
+    "sway_start": 8,       # flakes sway more widely
+    "big_flakes": 10,      # bigger flakes start mixing in
+    "star_pulse": 12,      # star stops glowing dimly and pulses
+    "wind_start": 16,      # flakes start blowing sideways across the screen
+    "dogs_sit": 8,         # huskies wake up and sit
+    "dogs_alert": 18,      # ears up, faster wags
+    "flash": 11,           # captions start flashing red / green
+    "flash_fast": 18,      # flashing speeds up and "!" returns to the title
+}
+PRESENT_DAYS = (5, 7, 10, 12, 15, 17, 20, 22)  # a new present appears on each
+
+
+def ramp(day, start, end):
+    """0 before `start`, rising evenly to 1 at `end` (already above 0 on `start`)."""
+    return min(1.0, max(0.0, (day - start + 1) / (end - start + 1)))
+
+
 @dataclass(frozen=True)
 class DayState:
-    date: datetime.date
+    day: int              # 1..25 (out-of-season dates map to 1)
+    date: datetime.date   # the real (or --date) date, for the countdown text
+    intensity: float      # 0..1 across days 1-24
+    flake_count: int
+    big_share: float      # fraction of flakes that are big (2x2 or plus)
+    sway: float           # side-to-side sway amplitude in px
+    wind_share: float     # fraction of flakes that blow a full screen width per loop
+    ground_rise: int      # rows the snowbank rises, 0..5
+    lights_on: int        # the first N lights of LIGHT_ORDER are lit
+    twinkle: float        # 0 = steady, 1 = full blinking
+    star: str             # "dim" | "pulse" | "glow"
+    presents: int         # 0..8
+    dogs: str             # "sleep" | "sit" | "alert" | "bounce"
+    santa: bool
+    title: str
+    countdown: str
+    caption_mode: str     # "steady" | "flash" | "fast" | "gold"
 
 
 def day_state(date):
-    return DayState(date=date)
+    m = MILESTONES
+    countdown = countdown_text(date)
+    if date.month == 12 and date.day == 25:
+        # The quiet morning after: everything built up stays, the motion settles.
+        return DayState(day=25, date=date, intensity=1.0, flake_count=20, big_share=0.2, sway=1.2,
+                        wind_share=0.0, ground_rise=5, lights_on=N_LIGHTS, twinkle=0.3, star="glow",
+                        presents=len(PRESENT_DAYS), dogs="sleep", santa=False, title="MERRY CHRISTMAS!",
+                        countdown=countdown, caption_mode="gold")
+    d = date.day if date.month == 12 and date.day <= 24 else 1
+    i = (d - 1) / 23
+    if d < m["dogs_sit"]:
+        dogs = "sleep"
+    elif d < m["dogs_alert"]:
+        dogs = "sit"
+    elif d < 24:
+        dogs = "alert"
+    else:
+        dogs = "bounce"
+    if d < m["flash"]:
+        caption_mode = "steady"
+    elif d < m["flash_fast"]:
+        caption_mode = "flash"
+    else:
+        caption_mode = "fast"
+    return DayState(
+        day=d, date=date, intensity=i,
+        flake_count=round(8 + 52 * i),
+        big_share=0.35 * ramp(d, m["big_flakes"], 24),
+        sway=1.2 + 2.8 * ramp(d, m["sway_start"], 24),
+        wind_share=ramp(d, m["wind_start"], 24),
+        ground_rise=round(5 * i),
+        lights_on=round(N_LIGHTS * ramp(d, m["lights_start"], 24)),
+        twinkle=ramp(d, m["twinkle_start"], 24),
+        star="dim" if d < m["star_pulse"] else "pulse",
+        presents=sum(1 for p in PRESENT_DAYS if p <= d),
+        dogs=dogs,
+        santa=d == 24,
+        title="MERRY CHRISTMAS!" if d >= m["flash_fast"] else "MERRY CHRISTMAS",
+        countdown=countdown,
+        caption_mode=caption_mode,
+    )
 
 
 @dataclass
@@ -79,10 +175,6 @@ def out(line):
 def put(layer, x, y, c):
     if 0 <= x < S and 0 <= y < S:
         layer[y][x] = c
-
-
-def tier_width(top, bottom, hw, y):
-    return round(hw * (y - top + 1) / (bottom - top + 1))
 
 
 def wave(n, cycles, loop, phase=0.0):
@@ -139,18 +231,6 @@ def build_scene(state, opts):
               for _ in range(flake_count)]
     light_rate = [rng.choice((2, 3, 4)) for _ in lights]
     return Scene(opts, state, base, ground_top, flakes, lights, light_phase, light_color, light_rate)
-
-
-def light_positions():
-    """Fairy-light positions: zig-zag garlands across each tier."""
-    lights = []
-    for top, bottom, hw in TIERS:
-        for frac in (0.45, 0.85):
-            y = round(top + frac * (bottom - top))
-            w = tier_width(top, bottom, hw, y)
-            for x in range(CX - w + 1, CX + w, 4):
-                lights.append((x, y + ((x // 4) % 2)))
-    return lights
 
 
 def render(scene, n):
