@@ -58,15 +58,15 @@ python3 scripts/stream-christmas.py --gif tree.gif --no-text          # plain tr
 
 To retune the month (when lights start, when presents appear, when the dogs wake up), edit `MILESTONES` and `PRESENT_DAYS` near the top of `scripts/stream-christmas.py`. Run the tests with `python3 -m pytest scripts/tests`.
 
-If the GIF won't play, it may be too big for the display's memory. Use a 32-frame loop instead, which halves the size: `--gif xmas.gif --loop 32`.
+If the GIF won't play, it may be too big for the display's memory. Use a shorter loop: `--loop 64` halves the size and `--loop 32` quarters it, e.g. `--gif xmas.gif --loop 64`.
 
 ### Options
 
 | Option | Default | Description |
 |---|---|---|
 | `--gif PATH` | | Write a looping GIF instead of streaming |
-| `--loop 32\|64\|128` | `64` | Frames per loop. 32 makes a smaller GIF. 128 is longer and smoother (about 86 KB on Dec 24) and defaults to 16 fps. The snow keeps the same real-time speed as the 64-frame loop |
-| `--fps N` | `5` streaming, `8` with `--gif`, `16` with `--gif --loop 128` | Frame rate. A streamed frame costs about 6 packets (~135ms); the heaviest costs 9 (~195ms), so going above 5 can make the stream lag |
+| `--loop 32\|64\|128` | `128` for `--gif`, `64` streaming | Frames per loop. 128 is the smoothest (about 84 KB on Dec 24, so a slower upload). 64 (8 fps) moves at the same speed in a smaller GIF. 32 (8 fps) is smallest and loops in 4 seconds, so everything moves twice as fast |
+| `--fps N` | `16` with `--gif`, `8` with `--gif --loop 64` or `32`, `5` streaming | Frame rate. A streamed frame costs about 6 packets (~135ms); the heaviest costs 9 (~195ms), so going above 5 can make the stream lag |
 | `--flakes N` | grows from 8 to 60 through December | Number of snowflakes |
 | `--no-text` | | Plain tree with no captions |
 | `--static-text` | | Captions keep one color (red title, green countdown) instead of flashing. Cheaper to stream |

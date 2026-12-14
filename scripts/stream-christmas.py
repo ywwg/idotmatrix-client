@@ -623,21 +623,27 @@ def month_sheet(opts, year, path):
 
 def parse_args(argv):
     p = argparse.ArgumentParser()
-    p.add_argument("--fps", type=float, default=None, help="frame rate (default 5 streaming; 8 for --gif, 16 with --loop 128)")
+    p.add_argument("--fps", type=float, default=None,
+                   help="frame rate (default 16 for --gif, 8 with --loop 32 or 64; 5 streaming)")
     p.add_argument("--flakes", type=int, default=None, help="number of snowflakes (default: grows through December)")
     p.add_argument("--seconds", type=float, default=0, help="stop after N seconds (0 = forever)")
     p.add_argument("--frames", type=int, default=0, help="stop after N frames (0 = forever)")
     p.add_argument("--png-dir", help="also save frames as PNGs here (preview, needs Pillow)")
     p.add_argument("--gif", help="write one seamless looping GIF here and exit (needs Pillow)")
     p.add_argument("--month-sheet", help="write a PNG with one frame of each of Dec 1-25 and exit (needs Pillow)")
-    p.add_argument("--loop", type=int, choices=(32, 64, 128), default=64,
-                   help="frames per loop (32 = smaller GIF, 128 = longer and smoother, defaults to 16 fps)")
+    p.add_argument("--loop", type=int, choices=(32, 64, 128), default=None,
+                   help="frames per loop (default 128 for --gif, 64 streaming; 32 and 64 make smaller GIFs)")
     p.add_argument("--no-text", action="store_true", help="no MERRY CHRISTMAS / countdown captions")
     p.add_argument("--static-text", action="store_true", help="captions keep one color instead of flashing")
     p.add_argument("--date", type=datetime.date.fromisoformat, help="pretend today is YYYY-MM-DD")
     args = p.parse_args(argv)
+    # GIFs default to the long, smooth loop. Streaming can't keep up with 16 fps over
+    # Bluetooth, so it keeps the shorter loop at 5 fps.
+    offline = bool(args.gif or args.month_sheet)
+    if args.loop is None:
+        args.loop = 128 if offline else 64
     if args.fps is None:
-        args.fps = (16 if args.loop == 128 else 8) if args.gif else 5
+        args.fps = (16 if args.loop == 128 else 8) if offline else 5
     return args
 
 

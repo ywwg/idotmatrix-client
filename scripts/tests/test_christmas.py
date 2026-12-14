@@ -250,3 +250,16 @@ def test_presents_rest_on_snow(xmas):
         for k, (x0, _, x1, y1) in enumerate(sc.present_boxes):
             if xmas.PRESENTS[k][5] is None:
                 assert all(sc.base[y1 + 1][x] != xmas.SKY for x in range(x0, x1 + 1)), (date, k)
+
+
+@pytest.mark.parametrize("argv,loop,fps", [
+    (["--gif", "x.gif"], 128, 16),
+    (["--month-sheet", "m.png"], 128, 16),
+    ([], 64, 5),
+    (["--gif", "x.gif", "--loop", "64"], 64, 8),
+    (["--gif", "x.gif", "--loop", "32"], 32, 8),
+    (["--gif", "x.gif", "--fps", "10"], 128, 10),
+])
+def test_default_loop_and_fps(xmas, argv, loop, fps):
+    args = xmas.parse_args(argv)
+    assert (args.loop, args.fps) == (loop, fps)
