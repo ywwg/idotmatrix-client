@@ -1,4 +1,83 @@
-# iDotMatrix Client
+# iDotMatrix Christmas
+
+An advent-calendar Christmas scene for 64x64 iDotMatrix LED displays. Dec 1 starts calm: a few small flakes, a bare tree and two sleeping huskies. Every day adds a little more snow, wind and drift, more lights on the tree and more presents underneath, and the captions get more excited as the countdown runs down. Santa flies over on the 24th, and Christmas Day is the quiet morning after.
+
+This is a fork of [idotmatrix-client](https://github.com/srsholmes/idotmatrix-client) focused on the Christmas scene. The full CLI, desktop app and mobile app are still here (see [iDotMatrix Client](#idotmatrix-client) below).
+
+<img src="./docs/christmas-month.png" alt="Grid of 25 frames of the Christmas scene, one for each of Dec 1 to Dec 25, getting busier each day" width="600">
+
+<img src="./docs/christmas-frame.jpg" alt="Photo of a 64x64 iDotMatrix display showing an earlier version of the scene: a Christmas tree with falling snow, MERRY CHRISTMAS across the top and 24 DAYS TO GO along the bottom" width="400">
+
+## Christmas countdown
+
+### Get it on your display
+
+From a fresh clone (needs Rust and Python 3):
+
+```bash
+# 1. Build the CLI and install Pillow (used to write the GIF)
+cd rust-cli && cargo build --release && cd ..
+pip install pillow
+
+# 2. Make today's GIF
+python3 scripts/stream-christmas.py --gif xmas.gif
+
+# 3. Find your display. This takes the first one the scan finds.
+export IDOTMATRIX_ADDRESS=$(./rust-cli/target/release/idm --json scan --timeout 15000 \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["devices"][0]["address"])')
+echo "$IDOTMATRIX_ADDRESS"    # e.g. IDM-2E8006; empty means no display was found
+
+# 4. Upload it. The display plays it on its own, so you can disconnect.
+./rust-cli/target/release/idm gif upload xmas.gif
+```
+
+If you have more than one display, run `./rust-cli/target/release/idm scan --timeout 15000` and set `IDOTMATRIX_ADDRESS` to the one you want.
+
+### Every morning
+
+The day's scene is baked into the GIF when it's made, so regenerate and upload it each day:
+
+```bash
+python3 scripts/stream-christmas.py --gif xmas.gif && ./rust-cli/target/release/idm gif upload xmas.gif
+```
+
+To stream it live instead and leave it running (it rolls over to the next day at midnight):
+
+```bash
+python3 scripts/stream-christmas.py | ./rust-cli/target/release/idm stream --batch 20
+```
+
+### Previewing other days
+
+```bash
+python3 scripts/stream-christmas.py --month-sheet month.png           # all of Dec 1-25 in one image
+python3 scripts/stream-christmas.py --gif xmas.gif --date 2026-12-24  # Christmas Eve, with Santa
+python3 scripts/stream-christmas.py --gif xmas.gif --date 2026-12-25  # Christmas Day: "IT'S TODAY!"
+python3 scripts/stream-christmas.py --gif tree.gif --no-text          # plain tree, no captions
+```
+
+To retune the month (when lights start, when presents appear, when the dogs wake up), edit `MILESTONES` and `PRESENT_DAYS` near the top of `scripts/stream-christmas.py`. Run the tests with `python3 -m pytest scripts/tests`.
+
+If the GIF won't play, it may be too big for the display's memory. Use a 32-frame loop instead, which halves the size: `--gif xmas.gif --loop 32`.
+
+### Options
+
+| Option | Default | Description |
+|---|---|---|
+| `--gif PATH` | | Write a looping GIF instead of streaming |
+| `--loop 32\|64\|128` | `64` | Frames per loop. 32 makes a smaller GIF. 128 is longer and smoother (about 86 KB on Dec 24) and defaults to 16 fps. The snow keeps the same real-time speed as the 64-frame loop |
+| `--fps N` | `5` streaming, `8` with `--gif`, `16` with `--gif --loop 128` | Frame rate. A streamed frame costs about 6 packets (~135ms); the heaviest costs 9 (~195ms), so going above 5 can make the stream lag |
+| `--flakes N` | grows from 8 to 60 through December | Number of snowflakes |
+| `--no-text` | | Plain tree with no captions |
+| `--static-text` | | Captions keep one color (red title, green countdown) instead of flashing. Cheaper to stream |
+| `--date YYYY-MM-DD` | today | Pretend it's another day (e.g. `2026-12-25` shows "IT'S TODAY!") |
+| `--seconds N` / `--frames N` | forever | Stop streaming after N seconds / frames |
+| `--png-dir DIR` | | Also save each frame as an upscaled PNG for previewing |
+| `--month-sheet PATH` | | Write a PNG with one frame of each of Dec 1-25 and exit |
+
+The GIFs in `examples/gifs/` show the plain tree with no captions, so they never go out of date. Upload them as-is.
+
+## iDotMatrix Client
 
 Control iDotMatrix programmable pixel art LED displays (16x16, 32x32, 64x64) over Bluetooth Low Energy.
 
@@ -147,55 +226,7 @@ Options: `--seconds` (length of each phase, default 20), `--fps` (default 10), `
 
 ### stream-christmas.py
 
-<img src="./docs/christmas-frame.jpg" alt="64x64 iDotMatrix frame showing a Christmas tree with falling snow, MERRY CHRISTMAS across the top and 24 DAYS TO GO along the bottom" width="400">
-
-**Get the Merry Christmas countdown on your display**, from a fresh clone:
-
-```bash
-# 1. Build the CLI
-cd rust-cli && cargo build --release && cd ..
-
-# 2. Find your display and remember its name
-./rust-cli/target/release/idm scan --timeout 15000
-export IDOTMATRIX_ADDRESS=IDM-XXXXXX    # the name from the scan
-
-# 3a. Make today's GIF and upload it. The display plays it on its own, so you
-#     can disconnect. The countdown is fixed, so re-run this each day.
-pip install pillow
-python3 scripts/stream-christmas.py --gif xmas.gif
-./rust-cli/target/release/idm gif upload xmas.gif
-
-# 3b. Or stream it live and leave it running. The countdown rolls over at midnight.
-python3 scripts/stream-christmas.py | ./rust-cli/target/release/idm stream --batch 20
-```
-
-The scene builds through December. Dec 1 is calm: a few small flakes, a bare tree and sleeping huskies. Each day adds snow, wind, drifts, lights and presents, the captions get more excited and the dogs wake up. Santa flies over on the 24th, and Christmas Day is the quiet morning after. The day's look is fixed when the GIF is made, so regenerate it each morning. Preview the whole month with `--month-sheet month.png`.
-
-If the GIF won't play, it may be too big for the display's memory. Use a 32-frame loop instead: `--gif xmas.gif --loop 32 --flakes 20`.
-
-More examples:
-
-```bash
-python3 scripts/stream-christmas.py --gif tree.gif --no-text          # plain tree, no captions
-python3 scripts/stream-christmas.py --gif xmas.gif --date 2026-12-25  # Christmas Day: "IT'S TODAY!"
-python3 scripts/stream-christmas.py --gif xmas.gif --flakes 45 --fps 6  # heavier, slower snow
-python3 scripts/stream-christmas.py --gif xmas.gif --loop 128             # 128 frames at 16 fps, smoother
-```
-
-| Option | Default | Description |
-|---|---|---|
-| `--gif PATH` | | Write a looping GIF instead of streaming |
-| `--loop 32\|64\|128` | `64` | Frames per loop. 32 makes a smaller GIF. 128 is longer and smoother (about 78KB uploaded) and defaults to 16 fps. The snow keeps the same real-time speed as the 64-frame loop |
-| `--fps N` | `5` streaming, `8` with `--gif`, `16` with `--gif --loop 128` | Frame rate. A streamed frame costs about 6 packets (~135ms); the heaviest costs 9 (~195ms), so going above 5 can make the stream lag |
-| `--flakes N` | grows from 8 to 60 through December | Number of snowflakes |
-| `--no-text` | | Plain tree with no captions |
-| `--static-text` | | Captions keep one color (red title, green countdown) instead of flashing. Cheaper to stream |
-| `--date YYYY-MM-DD` | today | Pretend it's another day (e.g. `2026-12-25` shows "IT'S TODAY!") |
-| `--seconds N` / `--frames N` | forever | Stop streaming after N seconds / frames |
-| `--png-dir DIR` | | Also save each frame as an upscaled PNG for previewing |
-| `--month-sheet PATH` | | Write a PNG with one frame of each of Dec 1-25 and exit |
-
-The GIFs in `examples/gifs/` show the plain tree with no captions, so they never go out of date. Upload them as-is.
+See [Christmas countdown](#christmas-countdown) at the top of this README.
 
 ### stream-video.sh
 
