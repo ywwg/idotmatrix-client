@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Animated Christmas scene for `idm stream`: falling snow, a tree with
-twinkling lights, a pulsing star, "MERRY CHRISTMAS!" across the top and a
-"N DAYS TO GO!" countdown along the bottom, both flashing red and green. No dependencies.
+twinkling lights, a star, two huskies, "MERRY CHRISTMAS" across the top and a
+countdown along the bottom. No dependencies.
+
+The scene builds through December. Dec 1 is calm: a few small flakes, a bare tree,
+steady captions and sleeping dogs. Each day adds snow, wind, drifts, lights and
+presents, the captions start flashing and the dogs wake up. On the 24th Santa flies
+over. Christmas Day is the quiet morning after. Retune the month in MILESTONES.
 
     python3 scripts/stream-christmas.py | ./rust-cli/target/release/idm stream -a IDM-2E8006
 
@@ -13,6 +18,8 @@ first frame. Start-up sends ~700 pixels once; after that it's ~50-100 per frame.
 --gif OUT.gif writes a seamless looping GIF instead, for `idm gif upload`.
   The countdown in a GIF is fixed when it is generated, so regenerate it daily
   (streaming recomputes it every frame).
+--month-sheet OUT.png previews Dec 1-25 side by side (needs Pillow).
+--flakes N overrides the day's flake count.
 --no-text drops the captions; --date YYYY-MM-DD fakes "today" for testing.
 """
 import argparse
@@ -582,14 +589,44 @@ def to_bytes(frame):
     return bytes(c for row in frame for px in row for c in px)
 
 
+def scene_for(scene, today):
+    """The scene for `today`: the same one, or a fresh one once the date has changed."""
+    return scene if scene.state.date == today else build_scene(day_state(today), scene.opts)
+
+
+def month_sheet(opts, year, path):
+    """Save one frame of each of Dec 1-25 in a labelled 5x5 grid, for previewing the month."""
+    from PIL import Image
+    scale, label_h = 3, 10
+    tile_w, tile_h = S * scale, S * scale + label_h
+    sheet = Image.new("RGB", (5 * tile_w, 5 * tile_h), SKY)
+    for k in range(25):
+        sc = build_scene(day_state(datetime.date(year, 12, k + 1)), opts)
+        frame = Image.frombytes("RGB", (S, S), to_bytes(render(sc, opts.loop // 2)))
+        x0, y0 = (k % 5) * tile_w, (k // 5) * tile_h
+        sheet.paste(frame.resize((tile_w, S * scale), Image.NEAREST), (x0, y0))
+        label = f"DEC {k + 1}"
+        lx = x0 + (tile_w - text_width(label) * 2) // 2
+        for i, ch in enumerate(label):
+            bits = FONT[ch]
+            for row in range(5):
+                for col in range(3):
+                    if bits[row * 3 + col] == "1":
+                        for dx in range(2):
+                            for dy in range(2):
+                                sheet.putpixel((lx + (i * 4 + col) * 2 + dx, y0 + S * scale + row * 2 + dy), SNOW)
+    sheet.save(path)
+
+
 def parse_args(argv):
     p = argparse.ArgumentParser()
     p.add_argument("--fps", type=float, default=None, help="frame rate (default 5 streaming; 8 for --gif, 16 with --loop 128)")
-    p.add_argument("--flakes", type=int, default=None)
+    p.add_argument("--flakes", type=int, default=None, help="number of snowflakes (default: grows through December)")
     p.add_argument("--seconds", type=float, default=0, help="stop after N seconds (0 = forever)")
     p.add_argument("--frames", type=int, default=0, help="stop after N frames (0 = forever)")
     p.add_argument("--png-dir", help="also save frames as PNGs here (preview, needs Pillow)")
     p.add_argument("--gif", help="write one seamless looping GIF here and exit (needs Pillow)")
+    p.add_argument("--month-sheet", help="write a PNG with one frame of each of Dec 1-25 and exit (needs Pillow)")
     p.add_argument("--loop", type=int, choices=(32, 64, 128), default=64,
                    help="frames per loop (32 = smaller GIF, 128 = longer and smoother, defaults to 16 fps)")
     p.add_argument("--no-text", action="store_true", help="no MERRY CHRISTMAS / countdown captions")
@@ -604,6 +641,10 @@ def parse_args(argv):
 def main(argv=None):
     args = parse_args(argv)
     opts = Opts(loop=args.loop, fps=args.fps, no_text=args.no_text, static_text=args.static_text, flakes=args.flakes)
+    if args.month_sheet:
+        month_sheet(opts, (args.date or datetime.date.today()).year, args.month_sheet)
+        print(f"wrote {args.month_sheet}", file=sys.stderr)
+        return
     sc = build_scene(day_state(args.date or datetime.date.today()), opts)
 
     if args.gif or args.png_dir:
@@ -614,7 +655,8 @@ def main(argv=None):
         imgs = [Image.frombytes("RGB", (S, S), to_bytes(render(sc, n))) for n in range(opts.loop)]
         imgs[0].save(args.gif, save_all=True, append_images=imgs[1:],
                      duration=round(1000 / args.fps), loop=0, optimize=False)
-        print(f"wrote {args.gif}: {opts.loop} frames at {args.fps} fps", file=sys.stderr)
+        kb = round(Path(args.gif).stat().st_size / 1024)
+        print(f"wrote {args.gif}: {opts.loop} frames at {args.fps} fps, {kb} KB", file=sys.stderr)
         return
 
     if args.png_dir:
@@ -627,6 +669,8 @@ def main(argv=None):
     start = time.time()
     n = 0
     while True:
+        if not args.date:
+            sc = scene_for(sc, datetime.date.today())  # roll over to the next day at midnight
         frame = to_bytes(render(sc, n))
         out("raw " + frame.hex())
         if args.png_dir:

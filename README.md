@@ -65,7 +65,7 @@ idm speed 128                    # Set animation speed (0-255)
 ```bash
 echo "px 10 20 00ff00 11 20 00ff00" | idm stream    # Text commands: px, fill, clear, frame, raw, sleep
 python3 scripts/stream-flurry.py | idm stream        # Sparkles + bouncing comet demo
-python3 scripts/stream-christmas.py | idm stream --batch 20   # Christmas tree + "N DAYS TO GO!" countdown
+python3 scripts/stream-christmas.py | idm stream --batch 20   # Christmas tree + countdown, builds through December
 ./scripts/stream-video.sh clip.mp4 8                 # Video via ffmpeg (--rawvideo mode)
 idm stream --batch 50 --delay-ms 20                  # Tune throughput: pixels per packet, delay
 ```
@@ -133,7 +133,7 @@ Helper scripts in `scripts/`. The stream scripts pipe into `idm stream`, which s
 |---|---|---|
 | `build-sidecar.sh` | Builds the Rust CLI and copies it to `src-tauri/binaries/` for the desktop app | Rust |
 | `stream-flurry.py` | Demo: random sparkles, then a bouncing rainbow comet | Python 3 |
-| `stream-christmas.py` | Christmas tree with falling snow, twinkling lights, "MERRY CHRISTMAS!" and an "N DAYS TO GO!" countdown, both flashing red and green. Streams live or writes a looping GIF | Python 3 (Pillow for `--gif` / `--png-dir`) |
+| `stream-christmas.py` | Christmas tree with falling snow, twinkling lights, two huskies, "MERRY CHRISTMAS" and a countdown. Calm on Dec 1, a snowstorm with Santa on the 24th. Streams live or writes a looping GIF | Python 3 (Pillow for `--gif` / `--png-dir`) |
 | `stream-video.sh` | Plays a video file by streaming frames through ffmpeg | ffmpeg |
 
 ### stream-flurry.py
@@ -169,6 +169,8 @@ python3 scripts/stream-christmas.py --gif xmas.gif
 python3 scripts/stream-christmas.py | ./rust-cli/target/release/idm stream --batch 20
 ```
 
+The scene builds through December. Dec 1 is calm: a few small flakes, a bare tree and sleeping huskies. Each day adds snow, wind, drifts, lights and presents, the captions get more excited and the dogs wake up. Santa flies over on the 24th, and Christmas Day is the quiet morning after. The day's look is fixed when the GIF is made, so regenerate it each morning. Preview the whole month with `--month-sheet month.png`.
+
 If the GIF won't play, it may be too big for the display's memory. Use a 32-frame loop instead: `--gif xmas.gif --loop 32 --flakes 20`.
 
 More examples:
@@ -185,12 +187,13 @@ python3 scripts/stream-christmas.py --gif xmas.gif --loop 128             # 128 
 | `--gif PATH` | | Write a looping GIF instead of streaming |
 | `--loop 32\|64\|128` | `64` | Frames per loop. 32 makes a smaller GIF. 128 is longer and smoother (about 78KB uploaded) and defaults to 16 fps. The snow keeps the same real-time speed as the 64-frame loop |
 | `--fps N` | `5` streaming, `8` with `--gif`, `16` with `--gif --loop 128` | Frame rate. A streamed frame costs about 6 packets (~135ms); the heaviest costs 9 (~195ms), so going above 5 can make the stream lag |
-| `--flakes N` | `28` | Number of snowflakes |
+| `--flakes N` | grows from 8 to 60 through December | Number of snowflakes |
 | `--no-text` | | Plain tree with no captions |
 | `--static-text` | | Captions keep one color (red title, green countdown) instead of flashing. Cheaper to stream |
 | `--date YYYY-MM-DD` | today | Pretend it's another day (e.g. `2026-12-25` shows "IT'S TODAY!") |
 | `--seconds N` / `--frames N` | forever | Stop streaming after N seconds / frames |
 | `--png-dir DIR` | | Also save each frame as an upscaled PNG for previewing |
+| `--month-sheet PATH` | | Write a PNG with one frame of each of Dec 1-25 and exit |
 
 The GIFs in `examples/gifs/` show the plain tree with no captions, so they never go out of date. Upload them as-is.
 

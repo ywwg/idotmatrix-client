@@ -201,3 +201,24 @@ def test_dogs_watch_santa(xmas):
     big = next(d for d in sc.dogs if d.name == "big")
     assert xmas.dog_facing(sc, big, 0) == -1    # Santa still off to the left
     assert xmas.dog_facing(sc, big, 60) == 1    # Santa has flown past to the right
+
+
+def test_month_sheet(xmas, tmp_path):
+    out = tmp_path / "sheet.png"
+    xmas.main(["--month-sheet", str(out), "--date", "2026-12-14"])
+    from PIL import Image
+    im = Image.open(out)
+    assert im.size == (5 * 64 * 3, 5 * (64 * 3 + 10))
+
+
+def test_gif_reports_size(xmas, tmp_path, capsys):
+    out = tmp_path / "x.gif"
+    xmas.main(["--gif", str(out), "--date", "2026-12-01", "--loop", "32"])
+    assert f"{round(out.stat().st_size / 1024)} KB" in capsys.readouterr().err
+
+
+def test_stream_scene_rolls_over_at_midnight(xmas):
+    sc = scene(xmas, "2026-12-23")
+    assert xmas.scene_for(sc, datetime.date(2026, 12, 23)) is sc
+    nxt = xmas.scene_for(sc, datetime.date(2026, 12, 24))
+    assert nxt.state.santa and nxt.opts == sc.opts
