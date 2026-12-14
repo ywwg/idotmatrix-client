@@ -193,6 +193,7 @@ class Scene:
     light_color: list
     light_rate: list
     dogs: list
+    present_boxes: list   # (x0, y0, x1, y1) inclusive, in appearance order
 
 
 # The order lights switch on through the month: shuffled so they spread over the
@@ -254,14 +255,7 @@ def build_scene(state, opts):
             speckle = rng.random() <= 0.15 and (opts.no_text or y < TEXT_ROW - 1)
             put(base, x, y, SNOW_SHADE if speckle and y != ground_top[x] else SNOW)
 
-    # A few presents under the tree, sitting on the snow.
-    for x0, w, h, col, ribbon in [(19, 7, 5, (200, 30, 40), (255, 210, 60)),
-                                  (40, 6, 4, (40, 90, 220), (240, 240, 240)),
-                                  (47, 5, 6, (130, 40, 180), (255, 210, 60))]:
-        floor = min(ground_top[x0:x0 + w])
-        for y in range(floor - h, floor):
-            for x in range(x0, x0 + w):
-                put(base, x, y, ribbon if x == x0 + w // 2 or y == floor - h + h // 2 else col)
+    present_boxes = place_presents(base, ground_top, state.presents)
 
     lights = light_positions()
     light_phase = [rng.random() * math.tau for _ in lights]
@@ -275,7 +269,39 @@ def build_scene(state, opts):
         rates = (2, 3, 4)
     light_rate = [rng.choice(rates) for _ in lights]
     dogs = place_dogs(ground_top)
-    return Scene(opts, state, base, ground_top, flakes, lights, light_phase, light_color, light_rate, dogs)
+    return Scene(opts, state, base, ground_top, flakes, lights, light_phase, light_color, light_rate, dogs,
+                 present_boxes)
+
+
+# ---- presents ---------------------------------------------------------------
+P_RED, P_GOLD, P_BLUE, P_WHITE = (200, 30, 40), (255, 210, 60), (40, 90, 220), (230, 230, 240)
+P_PURPLE, P_GREEN = (130, 40, 180), (30, 150, 60)
+# In the order they appear (one per PRESENT_DAYS entry). All sit within x 14-51,
+# clear of the huskies. `on` is None for the snow, or the index of the present
+# underneath.
+PRESENTS = [  # (x0, w, h, body, ribbon, on)
+    (19, 7, 5, P_RED, P_GOLD, None),
+    (40, 6, 4, P_BLUE, P_WHITE, None),
+    (26, 5, 4, P_GREEN, P_RED, None),
+    (46, 5, 6, P_PURPLE, P_GOLD, None),
+    (20, 5, 3, P_GOLD, P_RED, 0),
+    (35, 5, 5, P_WHITE, P_RED, None),
+    (41, 4, 3, P_RED, P_WHITE, 1),
+    (15, 4, 4, P_BLUE, P_GOLD, None),
+]
+
+
+def place_presents(base, ground_top, count):
+    """Draw the first `count` presents into `base`; return their boxes."""
+    boxes = []
+    for x0, w, h, body, ribbon, on in PRESENTS[:count]:
+        floor = min(ground_top[x0:x0 + w]) if on is None else boxes[on][1]
+        y0 = floor - h
+        for y in range(y0, floor):
+            for x in range(x0, x0 + w):
+                put(base, x, y, ribbon if x == x0 + w // 2 or y == y0 + h // 2 else body)
+        boxes.append((x0, y0, x0 + w - 1, floor - 1))
+    return boxes
 
 
 # ---- huskies ----------------------------------------------------------------

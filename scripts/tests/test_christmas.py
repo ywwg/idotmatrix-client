@@ -157,3 +157,21 @@ def test_dogs_drawn_over_snow(xmas):
         f = xmas.render(sc, n)
         for d in sc.dogs:
             assert f[d.eye[1]][d.eye[0]] in (xmas.EYE_YELLOW, xmas.EYE_BROWN)
+
+
+def test_present_count(xmas):
+    for date, k in [("2026-12-04", 0), ("2026-12-05", 1), ("2026-12-12", 4), ("2026-12-24", 8), ("2026-12-25", 8)]:
+        assert len(scene(xmas, date).present_boxes) == k
+
+
+def test_presents_stay_put(xmas):
+    a, b = scene(xmas, "2026-12-09"), scene(xmas, "2026-12-10")  # same ground_rise (2), one new present
+    assert len(b.present_boxes) == len(a.present_boxes) + 1
+    assert b.present_boxes[:len(a.present_boxes)] == a.present_boxes
+
+
+def test_presents_clear_of_dogs(xmas):
+    sc = scene(xmas, "2026-12-24")
+    for (x0, _, x1, _) in sc.present_boxes:
+        for d in sc.dogs:
+            assert x1 < d.x or x0 > d.x + d.width - 1
