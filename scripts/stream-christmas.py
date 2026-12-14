@@ -272,7 +272,7 @@ FONT = {
     "0": "111101101101111", "1": "010110010010111", "2": "110001010100111",
     "3": "110001010001110", "4": "101101111001001", "5": "111100110001110",
     "6": "011100111101111", "7": "111001010010010", "8": "111101111101111",
-    "9": "111101111001110",
+    "9": "111101111001110", "L": "100100100100111", "F": "111100110100100",
 }
 CAPTION_RED = (235, 40, 50)
 CAPTION_GREEN = (70, 220, 100)
@@ -297,6 +297,11 @@ def draw_text(layer, text, y, color):
                     put(layer, x0 + i * 4 + col, y + row, c)
 
 
+def check_fits(text):
+    if text_width(text) > S:
+        raise ValueError(f"caption {text!r} is {text_width(text)} px wide, more than {S}")
+
+
 def countdown_text(today):
     xmas = datetime.date(today.year, 12, 25)
     if today > xmas:
@@ -304,28 +309,44 @@ def countdown_text(today):
     days = (xmas - today).days
     if days == 0:
         return "IT'S TODAY!"
-    return f"{days} DAY{'S' if days != 1 else ''} TO GO"
+    if days == 1:
+        return "SANTA TONIGHT!"
+    if days == 2:
+        return "ONLY 2 DAYS!!"
+    if days <= 7:
+        return f"ONLY {days} DAYS!"
+    if days <= 14:
+        return f"{days} DAYS LEFT!"
+    return f"{days} DAYS TO GO"
+
+
+def caption_colors(scene, n):
+    """(title color, countdown color) for frame n; the countdown color is already darkened for snow.
+
+    Flashing lines swap red / green every `flip` frames, the countdown half a flip
+    after the title. Every loop length holds an even number of flips, so GIFs stay
+    seamless.
+    """
+    mode = scene.state.caption_mode
+    if mode == "gold":
+        return CAPTION_GOLD, ON_SNOW[CAPTION_GOLD]
+    colors = (CAPTION_RED, CAPTION_GREEN)
+    if mode == "steady" or scene.opts.static_text:
+        return colors[0], ON_SNOW[colors[1]]
+    flip = 16 if scene.opts.loop == 128 else 8
+    if mode == "fast":
+        flip //= 2
+    return colors[n // flip % 2], ON_SNOW[colors[(n + flip // 2) // flip % 2]]
 
 
 def draw_captions(scene, f, n):
     if scene.opts.no_text:
         return
-    # Both lines flash red / green, changing every FLIP frames (a second, or half a second
-    # at 16 fps). The countdown flips half a period after the title so a stream never has
-    # to repaint both lines in one frame. Gold joins in on Christmas Day. LOOP is always
-    # 8 flips (or 4 at LOOP=32), a multiple of the color count, so GIFs stay seamless.
-    flip = 16 if scene.opts.loop == 128 else 8
-    countdown = countdown_text(scene.state.date)
-    if countdown == "IT'S TODAY!":
-        colors = (CAPTION_GOLD, CAPTION_RED, CAPTION_GOLD, CAPTION_GREEN)
-    else:
-        colors = (CAPTION_RED, CAPTION_GREEN)
-    if scene.opts.static_text:
-        title_color, count_color = colors[0], colors[1]
-    else:
-        title_color, count_color = colors[n // flip % len(colors)], colors[(n + flip // 2) // flip % len(colors)]
-    draw_text(f, "MERRY CHRISTMAS!", 1, title_color)
-    draw_text(f, countdown, TEXT_ROW, ON_SNOW[count_color])
+    title_color, count_color = caption_colors(scene, n)
+    for text in (scene.state.title, scene.state.countdown):
+        check_fits(text)
+    draw_text(f, scene.state.title, 1, title_color)
+    draw_text(f, scene.state.countdown, TEXT_ROW, count_color)
 
 
 def to_bytes(frame):

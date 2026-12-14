@@ -50,3 +50,51 @@ def test_accumulation_is_monotonic(xmas):
 def test_out_of_season_is_calm(xmas, date):
     s, d1 = D(xmas, date), D(xmas, "2026-12-01")
     assert dataclasses.replace(s, date=d1.date, countdown=d1.countdown) == d1
+
+
+@pytest.mark.parametrize("date,text", [
+    ("2026-12-01", "24 DAYS TO GO"), ("2026-12-11", "14 DAYS LEFT!"), ("2026-12-17", "8 DAYS LEFT!"),
+    ("2026-12-18", "ONLY 7 DAYS!"), ("2026-12-22", "ONLY 3 DAYS!"), ("2026-12-23", "ONLY 2 DAYS!!"),
+    ("2026-12-24", "SANTA TONIGHT!"), ("2026-12-25", "IT'S TODAY!")])
+def test_countdown_wording(xmas, date, text):
+    assert xmas.countdown_text(datetime.date.fromisoformat(date)) == text
+
+
+@pytest.mark.parametrize("date,text", [("2026-12-26", "364 DAYS TO GO"), ("2027-01-01", "358 DAYS TO GO")])
+def test_countdown_out_of_season(xmas, date, text):
+    assert xmas.countdown_text(datetime.date.fromisoformat(date)) == text
+
+
+def test_every_caption_fits_and_has_glyphs(xmas):
+    start = datetime.date(2026, 1, 1)
+    for k in range(366):
+        s = xmas.day_state(start + datetime.timedelta(k))
+        for t in (s.title, s.countdown):
+            xmas.check_fits(t)
+            assert all(ch in xmas.FONT for ch in t.upper()), t
+
+
+def test_check_fits_rejects_long(xmas):
+    with pytest.raises(ValueError):
+        xmas.check_fits("ONLY 10 DAYS LEFT!")
+
+
+def test_captions_steady_early_and_with_static_text(xmas):
+    for date, kw in [("2026-12-05", {}), ("2026-12-20", {"static_text": True})]:
+        sc = scene(xmas, date, **kw)
+        assert len({xmas.caption_colors(sc, n) for n in range(sc.opts.loop)}) == 1
+
+
+def test_captions_flash_mid_month(xmas):
+    sc = scene(xmas, "2026-12-14")
+    assert len({xmas.caption_colors(sc, n) for n in range(sc.opts.loop)}) > 1
+
+
+def test_christmas_captions_steady_gold(xmas):
+    sc = scene(xmas, "2026-12-25")
+    assert {xmas.caption_colors(sc, n) for n in range(64)} == {(xmas.CAPTION_GOLD, xmas.ON_SNOW[xmas.CAPTION_GOLD])}
+
+
+def test_no_text_draws_no_captions(xmas):
+    f = xmas.render(scene(xmas, "2026-12-24", no_text=True), 0)
+    assert all(px not in (xmas.CAPTION_RED, xmas.CAPTION_GREEN) for row in f[:6] for px in row)
