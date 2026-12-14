@@ -49,6 +49,37 @@ def tier_width(top, bottom, hw, y):
     return round(hw * (y - top + 1) / (bottom - top + 1))
 
 
+@dataclass(frozen=True)
+class Flake:
+    x0: int
+    y0: int
+    v: float      # px per frame: a whole number of screen heights per loop
+    phase: float
+    shape: str    # "dot" | "square" | "plus"
+    wind: int     # screen widths blown sideways per loop (0 or 1)
+
+
+FLAKE_SHAPES = {
+    "dot": [(0, 0)],
+    "square": [(0, 0), (1, 0), (0, 1), (1, 1)],
+    "plus": [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)],
+}
+
+
+def make_flakes(state, opts, rng):
+    count = opts.flakes if opts.flakes is not None else state.flake_count
+    n_big = round(count * state.big_share)
+    n_wind = round(count * state.wind_share)
+    flakes = []
+    for k in range(count):
+        big = k >= count - n_big
+        shape = ("square", "plus")[k % 2] if big else "dot"
+        laps = 1 if big or opts.loop == 32 else rng.choice((1, 1, 2))
+        flakes.append(Flake(rng.randrange(S), rng.randrange(S), laps * S / opts.loop,
+                            rng.uniform(0, math.tau), shape, 1 if k < n_wind else 0))
+    return flakes
+
+
 def light_positions():
     """Fairy-light positions: zig-zag garlands across each tier."""
     lights = []
@@ -194,17 +225,8 @@ def build_scene(state, opts):
     loop = opts.loop
     base = [[SKY] * S for _ in range(S)]
 
-    # Ground: gently uneven snow bank. With captions on, rows 57+ are always plain
-    # snow so the countdown text has a clean background.
-    ground_top = [57 + round(1.2 * math.sin(x / 7) + 0.8 * math.sin(x / 3 + 1)) for x in range(S)]
-    if not opts.no_text:
-        ground_top = [min(g, TEXT_ROW - 1) for g in ground_top]
-    for x in range(S):
-        for y in range(ground_top[x], S):
-            speckle = rng.random() <= 0.15 and (opts.no_text or y < TEXT_ROW - 1)
-            put(base, x, y, SNOW_SHADE if speckle and y != ground_top[x] else SNOW)
-
-    # Tree: three stacked triangles, darker right edge for a bit of depth.
+    # Tree: three stacked triangles, darker right edge for a bit of depth. Drawn
+    # before the ground so the rising snow buries the trunk.
     for top, bottom, hw in TIERS:
         for y in range(top, bottom + 1):
             w = tier_width(top, bottom, hw, y)
@@ -214,21 +236,30 @@ def build_scene(state, opts):
         for x in range(CX - 2, CX + 3):
             put(base, x, y, TRUNK)
 
-    # A few presents under the tree.
+    # Ground: gently uneven snow bank that deepens through the month. With captions
+    # on, rows 57+ are always plain snow so the countdown text has a clean background.
+    ground_top = [57 + round(1.2 * math.sin(x / 7) + 0.8 * math.sin(x / 3 + 1)) for x in range(S)]
+    if not opts.no_text:
+        ground_top = [min(g, TEXT_ROW - 1) for g in ground_top]
+    ground_top = [g - state.ground_rise for g in ground_top]
+    for x in range(S):
+        for y in range(ground_top[x], S):
+            speckle = rng.random() <= 0.15 and (opts.no_text or y < TEXT_ROW - 1)
+            put(base, x, y, SNOW_SHADE if speckle and y != ground_top[x] else SNOW)
+
+    # A few presents under the tree, sitting on the snow.
     for x0, w, h, col, ribbon in [(19, 7, 5, (200, 30, 40), (255, 210, 60)),
                                   (40, 6, 4, (40, 90, 220), (240, 240, 240)),
                                   (47, 5, 6, (130, 40, 180), (255, 210, 60))]:
-        for y in range(58 - h, 58):
+        floor = min(ground_top[x0:x0 + w])
+        for y in range(floor - h, floor):
             for x in range(x0, x0 + w):
-                put(base, x, y, ribbon if x == x0 + w // 2 or y == 58 - h + h // 2 else col)
+                put(base, x, y, ribbon if x == x0 + w // 2 or y == floor - h + h // 2 else col)
 
     lights = light_positions()
     light_phase = [rng.random() * math.tau for _ in lights]
     light_color = [rng.choice(LIGHT_COLORS) for _ in lights]
-    flake_count = opts.flakes if opts.flakes is not None else 28
-    flakes = [(rng.randrange(S), rng.randrange(S), rng.choice((1, 1, 2) if loop > 32 else (1,)) * S / loop,
-               rng.uniform(0, math.tau))
-              for _ in range(flake_count)]
+    flakes = make_flakes(state, opts, rng)
     light_rate = [rng.choice((2, 3, 4)) for _ in lights]
     return Scene(opts, state, base, ground_top, flakes, lights, light_phase, light_color, light_rate)
 
@@ -249,13 +280,17 @@ def render(scene, n):
     if glow > 0.6:
         for dx, dy in [(2, 0), (-2, 0), (0, -2)]:
             put(f, CX + dx, 11 + dy, (255, 230, 120))
-    # Snow: falls with a little side-to-side drift, hidden once below the snow line.
+    # Snow: falls with a sway that grows through the month; windy flakes also blow a
+    # whole screen width per loop. Hidden once below the snow line.
     top_clear = 0 if scene.opts.no_text else 7  # keep flakes out of the caption rows
-    for x0, y0, v, ph in scene.flakes:
-        x = round(x0 + wave(n, 2, loop, ph) * 1.2) % S
-        y = int(y0 + v * n) % S
-        if top_clear <= y < scene.ground_top[x]:
-            put(f, x, y, SNOW)
+    sway = scene.state.sway
+    for fl in scene.flakes:
+        x = round(fl.x0 + fl.wind * S * n / loop + wave(n, 2, loop, fl.phase) * sway)
+        y = int(fl.y0 + fl.v * n) % S
+        for dx, dy in FLAKE_SHAPES[fl.shape]:
+            px, py = (x + dx) % S, y + dy
+            if top_clear <= py < scene.ground_top[px]:
+                put(f, px, py, SNOW)
     draw_captions(scene, f, n)
     return f
 

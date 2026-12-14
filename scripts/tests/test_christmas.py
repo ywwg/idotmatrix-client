@@ -98,3 +98,26 @@ def test_christmas_captions_steady_gold(xmas):
 def test_no_text_draws_no_captions(xmas):
     f = xmas.render(scene(xmas, "2026-12-24", no_text=True), 0)
     assert all(px not in (xmas.CAPTION_RED, xmas.CAPTION_GREEN) for row in f[:6] for px in row)
+
+
+def test_flake_mix_by_day(xmas):
+    early, late = scene(xmas, "2026-12-01"), scene(xmas, "2026-12-24")
+    assert len(early.flakes) == 8 and {f.shape for f in early.flakes} == {"dot"} and all(f.wind == 0 for f in early.flakes)
+    assert len(late.flakes) == 60 and {"square", "plus"} <= {f.shape for f in late.flakes}
+    assert all(f.wind == 1 for f in late.flakes)
+
+
+def test_flakes_override(xmas):
+    assert len(scene(xmas, "2026-12-24", flakes=0).flakes) == 0
+    assert len(scene(xmas, "2026-12-01", flakes=40).flakes) == 40
+
+
+def test_ground_rises(xmas):
+    a, b = scene(xmas, "2026-12-01"), scene(xmas, "2026-12-24")
+    assert b.ground_top == [g - 5 for g in a.ground_top]
+    assert min(b.ground_top) >= 50
+
+
+def test_countdown_rows_plain_snow(xmas):
+    f = xmas.render(scene(xmas, "2026-12-24"), 0)
+    assert all(px in (xmas.SNOW,) + tuple(xmas.ON_SNOW.values()) for row in f[xmas.TEXT_ROW - 1:] for px in row)
