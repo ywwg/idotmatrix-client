@@ -199,7 +199,7 @@ def countdown_text(today):
     days = (xmas - today).days
     if days == 0:
         return "IT'S TODAY!"
-    return f"{days} DAY{'S' if days != 1 else ''} TO GO!"
+    return f"{days} DAY{'S' if days != 1 else ''} TO GO"
 
 
 def today():
