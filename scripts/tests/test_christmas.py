@@ -222,3 +222,31 @@ def test_stream_scene_rolls_over_at_midnight(xmas):
     assert xmas.scene_for(sc, datetime.date(2026, 12, 23)) is sc
     nxt = xmas.scene_for(sc, datetime.date(2026, 12, 24))
     assert nxt.state.santa and nxt.opts == sc.opts
+
+
+def test_santa_keeps_flying_when_streaming(xmas):
+    sc = scene(xmas, "2026-12-24")
+    assert xmas.render(sc, 64 * 10 + 32) == xmas.render(sc, 32)
+
+
+def test_lit_lights_keep_their_color(xmas):
+    for d in range(1, 25):
+        a, b = scene(xmas, f"2026-12-{d:02d}"), scene(xmas, f"2026-12-{d + 1:02d}")
+        for i in xmas.LIGHT_ORDER[:a.state.lights_on]:
+            assert a.light_color[i] == b.light_color[i], (d, i)
+
+
+def test_lights_not_drawn_over_presents(xmas):
+    sc = scene(xmas, "2026-12-24", flakes=0)
+    for n in range(sc.opts.loop):
+        f = xmas.render(sc, n)
+        for x0, y0, x1, y1 in sc.present_boxes:
+            assert all(f[y][x] not in xmas.LIGHT_COLORS for y in range(y0, y1 + 1) for x in range(x0, x1 + 1))
+
+
+def test_presents_rest_on_snow(xmas):
+    for date in ("2026-12-12", "2026-12-24"):
+        sc = scene(xmas, date)
+        for k, (x0, _, x1, y1) in enumerate(sc.present_boxes):
+            if xmas.PRESENTS[k][5] is None:
+                assert all(sc.base[y1 + 1][x] != xmas.SKY for x in range(x0, x1 + 1)), (date, k)

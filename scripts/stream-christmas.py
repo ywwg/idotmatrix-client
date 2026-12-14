@@ -265,8 +265,9 @@ def build_scene(state, opts):
     present_boxes = place_presents(base, ground_top, state.presents)
 
     lights = light_positions()
-    light_phase = [rng.random() * math.tau for _ in lights]
-    light_color = [rng.choice(LIGHT_COLORS) for _ in lights]
+    light_rng = random.Random(26)  # separate, so the deepening ground can't reshuffle the lights
+    light_phase = [light_rng.random() * math.tau for _ in lights]
+    light_color = [light_rng.choice(LIGHT_COLORS) for _ in lights]
     flakes = make_flakes(state, opts, rng)
     if state.day == 25:
         rates = (1,)
@@ -302,7 +303,7 @@ def place_presents(base, ground_top, count):
     """Draw the first `count` presents into `base`; return their boxes."""
     boxes = []
     for x0, w, h, body, ribbon, on in PRESENTS[:count]:
-        floor = min(ground_top[x0:x0 + w]) if on is None else boxes[on][1]
+        floor = max(ground_top[x0:x0 + w]) if on is None else boxes[on][1]
         y0 = floor - h
         for y in range(y0, floor):
             for x in range(x0, x0 + w):
@@ -395,7 +396,7 @@ def dog_facing(scene, dog, n):
     """Dogs face the tree, except on Christmas Eve, when they turn to watch Santa."""
     if not scene.state.santa:
         return dog.facing
-    return 1 if santa_x(scene, n % scene.opts.loop) + SANTA_W // 2 > dog.x + dog.width // 2 else -1
+    return 1 if santa_x(scene, n) + SANTA_W // 2 > dog.x + dog.width // 2 else -1
 
 
 def draw_dogs(scene, f, n):
@@ -428,6 +429,8 @@ def render(scene, n):
     off_below = -1 + 0.8 * scene.state.twinkle
     for i in LIGHT_ORDER[:scene.state.lights_on]:
         x, y = scene.lights[i]
+        if any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in scene.present_boxes):
+            continue  # behind a present
         if wave(n, scene.light_rate[i], loop, scene.light_phase[i]) >= off_below:
             put(f, x, y, scene.light_color[i])
     # Star: a dim steady glow early, then a plus shape that pulses between gold and
@@ -481,7 +484,7 @@ NOSE_ON, NOSE_OFF = (255, 30, 30), (120, 20, 20)
 
 def santa_x(scene, n):
     """Off-screen left at n=0 and off-screen right at n=loop, so the loop is seamless."""
-    return -SANTA_W + round((S + SANTA_W) * n / scene.opts.loop)
+    return -SANTA_W + round((S + SANTA_W) * (n % scene.opts.loop) / scene.opts.loop)
 
 
 def draw_santa(scene, f, n):
